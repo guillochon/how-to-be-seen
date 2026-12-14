@@ -24,14 +24,13 @@ both measured from the highest flux within WIN/2 of the line. The largest abunda
 grid that satisfies this is the limit from that line, found by bisection, since the test only gets
 harder as the abundance grows. Each line gives a valid limit by itself, and the lowest is quoted.
 The Tc-only profiles come from the LTE synthesis of beacon/synth.py in the ATLAS9 model nearest the
-star, broadened to the width of the star's cross-correlation peak. The model omits metal bound-free
-opacity, and the star's own lines add opacity among which a Tc line forms; both weaken Tc lines, most
-in the ultraviolet. To bracket this the synthesis is repeated with the continuum opacity multiplied
+star, broadened to the width of the star's cross-correlation peak. The star's own lines, which the model
+leaves out, add opacity among which a Tc line forms and weaken it, most in the ultraviolet. To bracket this the synthesis is repeated with the continuum opacity multiplied
 by each factor in BLANKET.
 
 Validation and calibration. The same test applied to the strongest unsaturated Fe I and Fe II lines
 in each instrument's range (FE_EW) must not give limits below the star's measured Fe (Star.fe). Where
-the model makes lines too deep, mostly from its missing bound-free opacity in the blue and ultraviolet,
+the model makes lines too deep, mostly from the missing lines of other elements in the blue and ultraviolet,
 the Fe lines fail; they pass once the continuum opacity is raised enough. Each instrument's Tc limits
 are therefore read at the least BLANKET factor at which its Fe lines pass (FE_OUTLIER of them may fall
 more than FE_TOL below the measured Fe, for wrong gf values), and an instrument that fails at every
