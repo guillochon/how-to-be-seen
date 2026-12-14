@@ -49,6 +49,8 @@ include = [
     "paper/figures/*.pdf",
     "paper/data/*.csv",
     "paper/README.md",
+    "paper/preprint.pdf",
+    "paper/submit.pdf",
     "research/tc_limits/detect.csv",
     "beacon/*.py",
     "beacon/data/*.csv",

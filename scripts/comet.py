@@ -3,6 +3,12 @@
 Writes research/comet.json, paper/tables/comet.tex (thresholds) and paper/tables/comet_design.tex
 (cost of a beacon that a monitoring program is likely to catch, beacon/comet.py event_rate, for four comet designs).
 
+The thresholds are columns of the dopant's first ion. Only part of a dopant is in that ion: in beta Pic exocomets
+Fe is split evenly between Fe II and Fe III but only 4 percent of Ca is Ca II (Vrignaud et al. 2025), and Saha's
+equation fitted to the two puts 44 percent of Tc, 1.7 percent of Pm and 0.6 percent of Ra in the first ion
+(scripts/comet_ions.py, research/comet_ions.json, at T_ION). Masses and costs are of the whole element, the column of
+the ion divided by that fraction. Run scripts/comet_ions.py first.
+
     uv run python scripts/comet.py
 """
 
@@ -34,6 +40,13 @@ RSUB_RSTAR = 30.0
 SPECTRA_PER_YR = comet.SPECTRA_PER_YR
 # Dopants for the design study: species, instrument, production route (None: uranium chain).
 DOPANTS = [("Ra II", GROUND, None), ("Tc II", SPACE, "99Tc capture"), ("Pm II", GROUND, "145Pm capture")]
+T_ION = "12200"  # K, the Saha temperature of Vrignaud et al. (2025), a key of research/comet_ions.json "grid"
+
+
+def first_ion() -> dict[str, float]:
+    """Fraction of each dopant in its first ion (scripts/comet_ions.py), by species name ("Tc II")."""
+    f = json.loads((ROOT / "research" / "comet_ions.json").read_text())["grid"][T_ION]["first_ion"]
+    return {f"{el} II": v for el, v in f.items()}
 
 
 def radius(teff: float) -> float:
@@ -70,9 +83,10 @@ def thresholds(sp, inst, out):
             i = inst[iname]
             n = {snr: comet.threshold(s, i, snr) for snr in SNRS}
             best = comet.best_lines(s, n[300.0], i, k=2)
-            m = comet.column_mass(n[300.0], s.mass, r_star)
-            rec = dict(n100=n[100.0], n300=n[300.0], ratio_fe=n[300.0] / comet.N_FEII, mass_g=m,
-                       best=[round(b.wl, 1) for b in best])
+            f = 1.0 if name in ("Ca II", "Cr II") else first_ion()[name]  # natural ions: columns as measured
+            m = comet.column_mass(n[300.0] / f, s.mass, r_star)
+            rec = dict(n100=n[100.0], n300=n[300.0], ratio_fe=n[300.0] / comet.N_FEII, first_ion_fraction=f,
+                       n300_element=n[300.0] / f, mass_g=m, best=[round(b.wl, 1) for b in best])
             out["rows"][f"{name}|{iname}"] = rec
             ref = name in ("Ca II", "Cr II")
             lab = name.replace(" II", r"\,\textsc{ii}") + (" (natural)" if ref else "")
@@ -106,9 +120,10 @@ def designs(sp, inst, out):
             cadence = comet.SPECTRA_PER_YR_SPACE if inst[iname].space else comet.SPECTRA_PER_YR
             f_events = comet.event_rate(tim["t_transit_s"], cadence)
             n = comet.threshold(s, inst[iname], SNR, dv_kms=dv, t_exc=host["t"])
-            m_event = comet.column_mass(n, s.mass, host["r"]) / eta
+            f = first_ion()[name]
+            m_event = comet.column_mass(n / f, s.mass, host["r"]) / eta
             m_yr = m_event * f_events
-            rec = dict(n_thr=n, eta=eta, events_per_yr=f_events, mass_event_g=m_event, mass_per_yr_g=m_yr,
+            rec = dict(n_thr=n, first_ion_fraction=f, eta=eta, events_per_yr=f_events, mass_event_g=m_event, mass_per_yr_g=m_yr,
                        **{k2: v for k2, v in tim.items()})
             if route is None:
                 rec["uranium_per_yr_g"] = m_yr * hosts.uranium_per_radium()

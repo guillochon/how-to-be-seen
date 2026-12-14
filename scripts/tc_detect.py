@@ -21,6 +21,7 @@ photospheric Tc into each archival stack and finds the abundance that an observe
 For comparison, z_photon uses every Tc line and photon noise alone (the ideal of the paper's thresholds).
 
     uv run python scripts/tc_detect.py [star ...]     # writes research/tc_limits/detect.csv
+    uv run python scripts/tc_detect.py star ... --out=part.csv   # only these stars, to another file
 """
 
 from __future__ import annotations
@@ -167,7 +168,7 @@ def stack_case(key, inst, w, r, sig, lines, prof, fwhm, r_ref=None):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     keys = args or sorted(p.stem for p in T.OUT.glob("*.json") if p.stem in T.STARS and p.stem not in T.EXCLUDED)
-    out_path = T.OUT / "detect.csv"
+    out_path = Path(next((a[6:] for a in sys.argv if a.startswith("--out=")), T.OUT / "detect.csv"))
     done = {}
     if out_path.exists() and not args:
         with out_path.open() as f:

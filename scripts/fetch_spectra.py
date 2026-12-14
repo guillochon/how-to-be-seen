@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import http.client
 import io
 import json
 import re
@@ -38,6 +39,7 @@ import numpy as np
 from astropy.io import fits
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from specfiles import have, on_disk  # noqa: E402
 from tc_limits import SPECTRA, STARS  # noqa: E402
 
 TAP = "https://archive.eso.org/tap_obs/sync"
@@ -196,8 +198,8 @@ def cadc_obs(ra: float, dec: float) -> list[str]:
 
 
 def fetch(url: str, path: Path) -> bool:
-    """Download url to path unless it is there; False if the archive has no such file."""
-    if path.exists() and path.stat().st_size:
+    """Download url to path unless it is there, plain or gzipped; False if the archive has no such file."""
+    if have(path):
         return True
     for attempt in range(3):
         try:
@@ -215,7 +217,7 @@ def fetch(url: str, path: Path) -> bool:
                 return False
             print(f"retry {path.name}: {e}", flush=True)
             time.sleep(5 * (attempt + 1))
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:  # a truncated body raises IncompleteRead
             print(f"retry {path.name}: {e}", flush=True)
             time.sleep(5 * (attempt + 1))
     raise RuntimeError(f"could not fetch {url}")
@@ -269,7 +271,7 @@ def fetch_star(key: str) -> None:
         c0 = out / "ghrs" / f"{obs}_c0f.fits"
         if not fetch(HST_FILE.format(obs=obs, ext="c0f"), c0):
             continue
-        with fits.open(c0) as h:
+        with fits.open(on_disk(c0)) as h:
             w = h[0].data
         if np.nanmax(w) > GHRS_RANGE[0] and np.nanmin(w) < GHRS_RANGE[1]:
             ghrs.append(obs)

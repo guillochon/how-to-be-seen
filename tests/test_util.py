@@ -1,10 +1,11 @@
 """Unit tests for the TeX helpers and the pure parts of the util/ scripts. No TeX install needed."""
 
 import check_citations
-import edits
 import paperconf
 import pytest
 from arxiv_zip import drop_comment_text
+
+import edits
 
 
 def test_split_comment_keeps_escaped_percent():

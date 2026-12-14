@@ -10,8 +10,6 @@
 *.toc
 *.spl
 paper/main.pdf
-paper/submit.pdf
-paper/preprint.pdf
 *-arxiv.zip
 paper/figures/*.png
 paper/ads_export_raw.bib

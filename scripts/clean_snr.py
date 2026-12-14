@@ -2,9 +2,13 @@
 
 In HD 175640 at its archival S/N, a search with only the Tc lines on clean continuum needs 1.6 dex more Tc than the
 ideal receiver (scripts/tc_detect.py). At the S/N of the human-budget reach (about 30 per pixel), photon noise is a
-larger share of the noise at the clean lines, so the penalty may shrink. We add Gaussian noise to the STIS E230H
-stack to bring its median S/N per pixel to each target, keep the clean lines and null positions of the original
-stack (an observer would know them from a model or a high-S/N spectrum), and repeat the test N_REAL times.
+larger share of the noise at the clean lines, so the penalty may shrink. Every case is labeled by the same S/N: the
+median continuum S/N per pixel (1/sigma of the normalized stack) within LINE_WIN of the Tc lines, which is what the
+detection threshold of the paper uses; the median over the whole E230H range is lower, because the Tc lines lie in
+the best-exposed orders. To reach a lower target we scale the stack's own noise by one factor and add Gaussian noise
+to match, so that the noise keeps its structure from pixel to pixel. We keep the clean lines and null positions of
+the original stack (an observer would know them from a model or a high-S/N spectrum), and repeat the test N_REAL
+times.
 
     uv run python scripts/clean_snr.py      # writes research/clean_snr.json
 """
@@ -27,6 +31,7 @@ from beacon import ROOT, atoms  # noqa: E402
 KEY, INST = "hd175640", "e230h"
 TARGETS = (None, 100.0, 31.0)
 N_REAL = 3
+LINE_WIN = 0.1  # Angstrom: half-width of the window around each Tc line in which the S/N is measured
 
 
 def main():
@@ -41,8 +46,12 @@ def main():
     fwhm = recs[0]["fwhm_kms"]
     lines = [atoms.Line(ln["wl"], ln["loggf"], ln["elow"], 43, 0 if ln["species"] == "Tc I" else 1) for ln in recs]
     prof = {ln.wl: T.Profiles(syn, ln, fwhm) for ln in lines}
-    snr0 = float(np.median(r / sig))
-    out = dict(star=KEY, instrument=INST, snr_original=snr0, cases=[])
+    near = np.zeros(len(w), bool)
+    for ln in lines:
+        near |= np.abs(w - ln.wl) < LINE_WIN
+    snr0 = float(np.median(1.0 / sig[near]))
+    out = dict(star=KEY, instrument=INST, snr_definition="median continuum S/N per pixel within "
+               f"{LINE_WIN} A of the Tc lines", snr_original=snr0, snr_median_all=float(np.median(r / sig)), cases=[])
     rng = np.random.default_rng(7)
     for tgt in TARGETS:
         reals = []
@@ -50,8 +59,9 @@ def main():
             if tgt is None:
                 rr, ss = r, sig
             else:
-                extra = np.sqrt(np.maximum((r / tgt) ** 2 - sig**2, 0.0))
-                rr, ss = r + rng.normal(0.0, 1.0, len(r)) * extra, np.sqrt(sig**2 + extra**2)
+                scale = snr0 / tgt
+                extra = sig * np.sqrt(scale**2 - 1.0)
+                rr, ss = r + rng.normal(0.0, 1.0, len(r)) * extra, sig * scale
             res = D.stack_case(KEY, INST, w, rr, ss, lines, prof, fwhm, r_ref=r)
             reals.append(res)
             print(f"S/N {tgt or snr0:6.1f}: photon {res['le_photon']}, clean {res['le_clean']}, z0 {res['z0']}", flush=True)

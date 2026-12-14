@@ -61,6 +61,8 @@ from astropy.io import fits
 from scipy.ndimage import maximum_filter1d, percentile_filter, uniform_filter1d
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from specfiles import have, on_disk, plain, spectra_in  # noqa: E402
+
 from beacon import KURUCZ, ROOT, atlas, atoms, hosts, synth  # noqa: E402
 
 # Velocity masks, (Kurucz species codes, lowest log gf - theta chi kept): the ionized rare earths and Fe II
@@ -229,7 +231,8 @@ PRE_CUT = {0: -1.6, 1: -3.4}  # log gf - theta chi below which a Tc I / Tc II li
 N_TC_MIN = 10  # fewest Tc lines tested
 N_FE = 60  # unsaturated Fe I and Fe II lines used to test the method in each instrument
 FE_EW = (5.0, 60.0)  # mA at the measured Fe: the unsaturated lines used to test the method
-FE_SCAN = 1500  # strongest Fe lines examined per instrument to find N_FE unsaturated ones
+FE_CUT = {0: -5.5, 1: -7.5}  # lowest log gf - theta chi of the Fe I and Fe II test lines: near solar Fe and in A
+# stars the stronger lines are all saturated, and a higher cut leaves an instrument with few or no test lines
 FE_TOL = 0.3  # dex an Fe limit may fall below the measured Fe and still pass
 FE_OUTLIER = 0.1  # fraction of an instrument's Fe lines allowed to fail (wrong gf values, misidentified lines)
 VSTEP = {"uves": 1.5, "harps": 0.8, "feros": 2.0, "espresso": 0.5, "elodie": 2.0, "sophie_hr": 1.0, "sophie_he": 2.0, "espadons": 1.5, "narval": 1.5, "iue": 5.0, "e230h": 1.0, "e230m": 3.0, "ghrs_echb": 1.0, "ghrs_g270m": 3.0}  # km/s, stacked pixel
@@ -321,7 +324,7 @@ def read_polarbase(path: Path):
     Libre-ESpRIT text format: wavelength in nm, intensity, [Stokes V and two null profiles,] error) or of an
     ESPaDOnS spectrum from CADC (Upena i.fits: its first three rows are the same wavelength, intensity and error,
     as for HD 22136 exposure 2335352), its overlapping orders merged."""
-    if path.suffix == ".fits":
+    if plain(path).suffix == ".fits":
         d = fits.getdata(path).astype(float)
         w, f, e = 10 * d[0], d[1], d[2]
     else:
@@ -357,8 +360,8 @@ def read_stis(path: Path):
 def read_ghrs(c1f: Path):
     """(grating, (air wavelength A, flux, error)) of an HST GHRS exposure from its calibrated c0f
     (wavelength), c1f (flux) and c2f (error) files; each group (sub-exposure) is kept separately."""
-    stem = str(c1f)[: -len("_c1f.fits")]
-    with fits.open(stem + "_c0f.fits") as h0, fits.open(c1f) as h1, fits.open(stem + "_c2f.fits") as h2:
+    stem = str(plain(c1f))[: -len("_c1f.fits")]
+    with fits.open(on_disk(stem + "_c0f.fits")) as h0, fits.open(c1f) as h1, fits.open(on_disk(stem + "_c2f.fits")) as h2:
         grating = h1[0].header["GRATING"].lower().replace("-", "")
         w, f, e = (np.atleast_2d(np.asarray(h[0].data, float)) for h in (h0, h1, h2))
     out = []
@@ -504,9 +507,9 @@ def fe_lines(s: synth.Synth, teff: float, lo: float, hi: float, log_eps: float) 
     th = 5040 / teff
     lines = [ln for ln in atoms.kurucz_lines("gfall/gf2600.all", 26, 0, max(lo + 2, 3000), min(hi - 2, 6900))
              + atoms.kurucz_lines("gfall/gf2601.all", 26, 1, max(lo + 2, 2400), min(hi - 2, 6900))
-             if ln.loggf - th * ln.elow / 8065.54 > (-3.0 if ln.ion == 0 else -5.0)]
+             if ln.loggf - th * ln.elow / 8065.54 > FE_CUT[ln.ion]]
     out = []
-    for ln in sorted(lines, key=lambda ln: -(ln.loggf - th * ln.elow / 8065.54 + 2 * ln.ion))[:FE_SCAN]:
+    for ln in sorted(lines, key=lambda ln: -(ln.loggf - th * ln.elow / 8065.54 + 2 * ln.ion)):
         if FE_EW[0] < s.ew(ln, log_eps) < FE_EW[1]:
             out.append(ln)
             if len(out) == N_FE:
@@ -597,14 +600,19 @@ def host_class(key: str, star: Star) -> str:
 
 def host_mixed_mass(key: str, star: Star, mixed: dict[str, float]) -> float:
     """The mixed mass (Msun) of the star's host class. The convection zone is that of a solar-metallicity star at the
-    star's Teff (Pinsonneault et al. 2001), held at its 6400 K value for the metal-poor dwarfs above 6400 K."""
+    star's Teff (Pinsonneault et al. 2001), held at its 6400 K value for the metal-poor dwarfs above 6400 K. A star
+    given the turbulent layer mixes at least its convection zone, so at or below 6400 K, where the convection-zone
+    models reach, it gets whichever is more massive; above 6400 K it gets the turbulent layer."""
     cls = host_class(key, star)
     if cls == "quiet late-B":
         return next(v for m, v in mixed.items() if m.startswith("atmosphere"))
     if cls == "FGK":
         return hosts.pinsonneault_mcz(min(max(star.teff, 4000), 6400))
     mstar = 10**star.logg * (star.radius * RSUN_CM) ** 2 / G_CGS / MSUN_G
-    return hosts._a_star_mix(mstar)[0]
+    turbulent = hosts._a_star_mix(mstar)[0]
+    if star.teff <= 6400:
+        return max(turbulent, hosts.pinsonneault_mcz(max(star.teff, 4000)))
+    return turbulent
 
 
 def inventory(le: float, mmix: float) -> dict:
@@ -622,18 +630,18 @@ def load(key: str):
     readers = dict(uves=read_eso, harps=read_eso, feros=read_eso, espresso=read_eso, elodie=read_elodie,
                    sophie_hr=read_sophie, sophie_he=read_sophie, espadons=read_polarbase, narval=read_polarbase)
     for name, reader in readers.items():
-        files = sorted(f for f in (spec / name).glob("*") if f.suffix in (".fits", ".s"))
+        files = [f for f in spectra_in(spec / name, "*") if plain(f).suffix in (".fits", ".s")]
         spectra = [sp for sp in (reader(f) for f in files) if sp is not None]
         if spectra:
             out[name] = stack(spectra, VSTEP[name], mask, fallback=star.fallback)
     stis = {}
-    for f in sorted((spec / "stis").glob("*_x1d.fits")):
+    for f in spectra_in(spec / "stis", "*_x1d.fits"):
         grating, sp = read_stis(f)
         stis.setdefault(grating, []).append(sp)
     for grating, sp in stis.items():
         out[grating] = stack(sp, VSTEP[grating], uv)
     ghrs = {}
-    for f in sorted(f for f in (spec / "ghrs").glob("*_c1f.fits") if Path(str(f).replace("_c1f", "_c2f")).exists()):
+    for f in [f for f in spectra_in(spec / "ghrs", "*_c1f.fits") if have(str(plain(f)).replace("_c1f", "_c2f"))]:
         grating, sp = read_ghrs(f)
         ghrs.setdefault(grating, []).extend(sp)
     for grating, sp in ghrs.items():

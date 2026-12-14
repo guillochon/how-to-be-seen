@@ -16,8 +16,9 @@ import style
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from beacon import detect, hosts, survey  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
+
+from beacon import detect, hosts, survey  # noqa: E402
 
 T_EXP = 10 * 3600.0
 CAP = 1000.0

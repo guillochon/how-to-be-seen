@@ -25,6 +25,7 @@ from astropy.io import fits
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tc_limits as T  # noqa: E402
+from specfiles import plain, spectra_in  # noqa: E402
 
 TAP = "https://archive.eso.org/tap_obs/sync"
 DOIS = "https://archive.eso.org/wdb/wdb/doi/collections/query?wdbo=csv&max_rows_returned=1000"
@@ -33,8 +34,8 @@ DOIS = "https://archive.eso.org/wdb/wdb/doi/collections/query?wdbo=csv&max_rows_
 def main():
     keys = [p.stem for p in T.OUT.glob("*.json") if p.stem in T.STARS and p.stem not in T.EXCLUDED
             and (T.SPECTRA / p.stem).exists()]
-    ids = [re.sub(r"T(\d\d)_(\d\d)_", r"T\1:\2:", f.stem) for k in keys for inst in ("uves", "harps", "feros", "espresso")
-           for f in (T.SPECTRA / k / inst).glob("ADP*.fits")]
+    ids = [re.sub(r"T(\d\d)_(\d\d)_", r"T\1:\2:", plain(f).stem) for k in keys for inst in ("uves", "harps", "feros", "espresso")
+           for f in spectra_in(T.SPECTRA / k / inst, "ADP*.fits")]
     coll, prog = Counter(), set()
     for i in range(0, len(ids), 150):
         chunk = ",".join(f"'{x}'" for x in ids[i:i + 150])
@@ -47,7 +48,7 @@ def main():
     doi = {r["Collection Name"]: r["DOI"] for r in csv.DictReader(io.StringIO(listing))}
     hst = set()
     for k in keys:
-        for f in [*(T.SPECTRA / k / "stis").glob("*_x1d.fits"), *(T.SPECTRA / k / "ghrs").glob("*_c1f.fits")]:
+        for f in [*spectra_in(T.SPECTRA / k / "stis", "*_x1d.fits"), *spectra_in(T.SPECTRA / k / "ghrs", "*_c1f.fits")]:
             h = fits.getheader(f)
             hst.add(str(h.get("PROPOSID") or ""))
     hst.discard("")
