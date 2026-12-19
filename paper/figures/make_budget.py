@@ -56,6 +56,7 @@ a1.set_ylabel("Isotope inventory (kg)")
 mearth = 5.9722e24
 sec = a1.secondary_yaxis("right", functions=(lambda v: v / mearth, lambda v: v * mearth))
 sec.set_ylabel(r"($M_\oplus$)")
+a1.tick_params(axis="y", which="both", right=False)  # the secondary axis carries the right ticks
 from matplotlib.lines import Line2D  # noqa: E402
 
 snr_keys = [Line2D([], [], color=style.INK, marker="o", ms=4, ls="none", label="filled: S/N = 300"),
@@ -70,6 +71,7 @@ sec2 = a2.secondary_yaxis("right", functions=(lambda p: (np.log10(np.maximum(p, 
 sec2.set_ylabel(r"Sagan type $K$")
 sec2.set_yticks([1.0, 1.2, 1.4, 1.6, 1.8, 2.0], labels=["1.0", "1.2", "1.4", "1.6", "1.8", "2.0"])
 sec2.minorticks_off()
+a2.tick_params(axis="y", which="both", right=False)
 a2.axhline(1.7e17, color=style.MUTED, lw=0.6, ls="--")
 a2.text(-0.4, 2.3e17, "Earth's insolation", fontsize=style.LABEL_SIZE, color=style.MUTED, va="bottom")
 a2.set_xticks(x)
